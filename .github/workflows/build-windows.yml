@@ -45,6 +45,11 @@ jobs:
             mingw-w64-ucrt-x86_64-gettext
             mingw-w64-ucrt-x86_64-libiconv
             mingw-w64-ucrt-x86_64-libffi
+            mingw-w64-ucrt-x86_64-libb2
+            mingw-w64-ucrt-x86_64-xz
+            mingw-w64-ucrt-x86_64-libdeflate
+            mingw-w64-ucrt-x86_64-jbigkit
+            mingw-w64-ucrt-x86_64-lerc
             mingw-w64-ucrt-x86_64-zstd
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-vulkan-headers
@@ -54,11 +59,25 @@ jobs:
       - name: Configure and Build Static EXE
         run: |
           export PATH="/ucrt64/qt6-static/bin:$PATH"
-          MSYS2_ARG_CONV_EXCL="-DCMAKE_PREFIX_PATH=;-DCMAKE_FIND_LIBRARY_SUFFIXES=" \
+          cat > static-win.cmake << 'EOF'
+          set(CMAKE_FIND_LIBRARY_SUFFIXES ".a")
+          set(OPENSSL_USE_STATIC_LIBS ON)
+          set(ZLIB_USE_STATIC_LIBS ON)
+          set(PKG_CONFIG_ARGN "--static")
+          set(CMAKE_DISABLE_FIND_PACKAGE_harfbuzz ON)
+          set(OPENSSL_DEPENDENCIES "-lws2_32;-lgdi32;-lcrypt32;-lbcrypt")
+          set(LIBPNG_DEPENDENCIES "-lz")
+          set(GLIB2_DEPENDENCIES "-lintl;-liconv;-lpcre2-8;-lffi;-lws2_32;-lole32;-lwinmm;-lshlwapi;-lm")
+          set(FREETYPE_DEPENDENCIES "-lbz2;-lharfbuzz;-lfreetype;-lbrotlidec;-lbrotlicommon;-lpng;-lz")
+          set(HARFBUZZ_DEPENDENCIES "-lglib-2.0;-lintl;-liconv;-lpcre2-8;-lffi;-lws2_32;-lusp10;-lgdi32;-lole32;-lwinmm;-lshlwapi;-lm;-lfreetype;-lgraphite2;-lrpcrt4;-lbz2;-lbrotlidec;-lbrotlicommon;-lpng;-lz")
+          set(DBUS1_DEPENDENCIES "-lws2_32;-liphlpapi;-ldbghelp")
+          set(CMAKE_CXX_STANDARD_LIBRARIES "${CMAKE_CXX_STANDARD_LIBRARIES} -Wl,--start-group -ltiff -lwebp -lsharpyuv -lzstd -llzma -lLerc -ljbig -ljpeg -ldeflate -lpng -lfreetype -lharfbuzz -lgraphite2 -lglib-2.0 -lintl -liconv -lpcre2-8 -lpcre2-16 -lffi -lbz2 -lbrotlidec -lbrotlicommon -lz -lb2 -lcrypto -lssl -lws2_32 -lgdi32 -lcrypt32 -lbcrypt -lusp10 -lole32 -lwinmm -lshlwapi -lrpcrt4 -Wl,--end-group")
+          EOF
+          MSYS2_ARG_CONV_EXCL="-DCMAKE_PREFIX_PATH=" \
           cmake -S . -B build-static -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="/ucrt64/qt6-static" \
-            -DCMAKE_FIND_LIBRARY_SUFFIXES=".a;.dll.a" \
+            -DCMAKE_PROJECT_INCLUDE="$(cygpath -m "$PWD/static-win.cmake")" \
             -DCMAKE_EXE_LINKER_FLAGS="-static -static-libgcc -static-libstdc++"
           cmake --build build-static --parallel
           strip build-static/task.exe
