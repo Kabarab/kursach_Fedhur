@@ -1,0 +1,15 @@
+# Build directories
+build/
+build-*/
+dist/
+cmake-build-*/
+
+# Qt Creator
+.qtcreator/
+CMakeLists.txt.user*
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db

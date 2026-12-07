@@ -1,0 +1,464 @@
+
+
+=== ФАЙЛ: CMakeLists.txt ===
+cmake_minimum_required(VERSION 3.16)
+
+project(task VERSION 0.1 LANGUAGES CXX)
+
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
+
+set(PROJECT_SOURCES
+        main.cpp
+        mainwindow.cpp
+        mainwindow.h
+        mainwindow.ui
+)
+
+if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
+    qt_add_executable(task
+        MANUAL_FINALIZATION
+        ${PROJECT_SOURCES}
+        triangle.h triangle.cpp
+        prism.h prism.cpp
+    )
+# Define target properties for Android with Qt 6 as:
+#    set_property(TARGET task APPEND PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
+#                 ${CMAKE_CURRENT_SOURCE_DIR}/android)
+# For more information, see https://doc.qt.io/qt-6/qt-add-executable.html#target-creation
+else()
+    if(ANDROID)
+        add_library(task SHARED
+            ${PROJECT_SOURCES}
+        )
+# Define properties for Android with Qt 5 after find_package() calls as:
+#    set(ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android")
+    else()
+        add_executable(task
+            ${PROJECT_SOURCES}
+        )
+    endif()
+endif()
+
+target_link_libraries(task PRIVATE Qt${QT_VERSION_MAJOR}::Widgets)
+
+# Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
+# If you are developing for iOS or macOS you should consider setting an
+# explicit, fixed bundle identifier manually though.
+if(${QT_VERSION} VERSION_LESS 6.1.0)
+  set(BUNDLE_ID_OPTION MACOSX_BUNDLE_GUI_IDENTIFIER com.example.task)
+endif()
+set_target_properties(task PROPERTIES
+    ${BUNDLE_ID_OPTION}
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
+    MACOSX_BUNDLE TRUE
+    WIN32_EXECUTABLE TRUE
+)
+
+include(GNUInstallDirs)
+install(TARGETS task
+    BUNDLE DESTINATION .
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+if(QT_VERSION_MAJOR EQUAL 6)
+    qt_finalize_executable(task)
+endif()
+
+
+=== ФАЙЛ: main.cpp ===
+#include "mainwindow.h"
+
+#include <QApplication>
+
+int main(int argc, char *argv[])
+{
+    QApplication a(argc, argv);
+    MainWindow w;
+    w.show();
+    return QApplication::exec();
+}
+
+
+=== ФАЙЛ: mainwindow.cpp ===
+#include "mainwindow.h"
+#include "ui_mainwindow.h"
+
+#include "triangle.h"
+#include "prism.h"
+
+#include <QMessageBox>
+
+MainWindow::MainWindow(QWidget *parent)
+    : QMainWindow(parent)
+    , ui(new Ui::MainWindow)
+{
+    ui->setupUi(this);
+}
+
+MainWindow::~MainWindow()
+{
+    delete ui;
+}
+
+void MainWindow::on_pushButtonCalculate_clicked()
+{
+    double a = ui->doubleSpinBoxA->value();
+    double b = ui->doubleSpinBoxB->value();
+    double h = ui->doubleSpinBoxH->value();
+
+    // Проверка данных
+    if (a <= 0 || b <= 0 || h <= 0)
+    {
+        QMessageBox::warning(
+            this,
+            "Ошибка",
+            "Все значения должны быть больше нуля!"
+            );
+
+        return;
+    }
+
+    // Создаем объекты классов
+    Triangle triangle(a, b);
+    Prism prism(a, b, h);
+
+    // Выполняем расчеты
+    double hypotenuse = triangle.calculateHypotenuse();
+    double edgesSum = prism.calculateEdgesSum();
+
+    // Вывод результатов
+    ui->labelHypotenuse->setText(
+        QString("Гипотенуза: %1")
+            .arg(hypotenuse, 0, 'f', 2)
+        );
+
+    ui->labelEdgesSum->setText(
+        QString("Сумма всех ребер: %1")
+            .arg(edgesSum, 0, 'f', 2)
+        );
+}
+
+void MainWindow::on_pushButtonClear_clicked()
+{
+    ui->doubleSpinBoxA->setValue(0);
+    ui->doubleSpinBoxB->setValue(0);
+    ui->doubleSpinBoxH->setValue(0);
+
+    ui->labelHypotenuse->setText("Гипотенуза: -");
+    ui->labelEdgesSum->setText("Сумма всех ребер: -");
+}
+
+
+void MainWindow::on_pushButtonHypo_clicked()
+{
+
+    double a = ui->doubleSpinBoxA->value();
+    double b = ui->doubleSpinBoxB->value();
+    double h = ui->doubleSpinBoxH->value();
+
+    // Проверка данных
+    if (a <= 0 || b <= 0 )
+    {
+        QMessageBox::warning(
+            this,
+            "Ошибка",
+            "Все значения должны быть больше нуля!"
+            );
+
+        return;
+    }
+
+    // Создаем объекты классов
+    Triangle triangle(a, b);
+    Prism prism(a, b, h);
+
+    // Выполняем расчеты
+    double hypotenuse = triangle.calculateHypotenuse();
+
+    // Вывод результатов
+    ui->labelHypotenuse->setText(
+        QString("Гипотенуза: %1")
+            .arg(hypotenuse, 0, 'f', 2)
+        );
+
+
+}
+
+
+
+
+=== ФАЙЛ: prism.cpp ===
+#include "prism.h"
+
+Prism::Prism(double a, double b, double h)
+    : Triangle(a, b)
+{
+    this->h = h;
+}
+
+double Prism::calculateEdgesSum() const
+{
+    double c = calculateHypotenuse();
+
+    return 2 * (a + b + c) + 3 * h;
+}
+
+=== ФАЙЛ: triangle.cpp ===
+#include "triangle.h"
+#include <cmath>
+
+Triangle::Triangle(double a, double b)
+{
+    this->a = a;
+    this->b = b;
+}
+
+QString Triangle::getInfo() const
+{
+    return QString("Первый катет: %1\n"
+                   "Второй катет: %2\n"
+                   "Гипотенуза: %3")
+        .arg(a)
+        .arg(b)
+        .arg(calculateHypotenuse());
+}
+
+double Triangle::calculateHypotenuse() const
+{
+    return std::sqrt(a * a + b * b);
+}
+
+=== ФАЙЛ: mainwindow.h ===
+#ifndef MAINWINDOW_H
+#define MAINWINDOW_H
+
+#include <QMainWindow>
+
+QT_BEGIN_NAMESPACE
+namespace Ui
+{
+class MainWindow;
+}
+QT_END_NAMESPACE
+
+class MainWindow : public QMainWindow
+{
+    Q_OBJECT
+
+public:
+    MainWindow(QWidget *parent = nullptr);
+    ~MainWindow();
+
+private slots:
+    void on_pushButtonCalculate_clicked();
+    void on_pushButtonClear_clicked();
+    void on_pushButtonHypo_clicked();
+
+private:
+    Ui::MainWindow *ui;
+};
+
+#endif // MAINWINDOW_H
+
+
+=== ФАЙЛ: prism.h ===
+#ifndef PRISM_H
+#define PRISM_H
+
+#include "triangle.h"
+
+class Prism : public Triangle
+{
+private:
+    double h; // высота призмы
+
+public:
+    // Конструктор
+    Prism(double a, double b, double h);
+
+    // Расчет суммы всех ребер призмы
+    double calculateEdgesSum() const;
+};
+
+#endif // PRISM_H
+
+=== ФАЙЛ: triangle.h ===
+#ifndef TRIANGLE_H
+#define TRIANGLE_H
+
+#include <QString>
+
+class Triangle
+{
+protected:
+    double a; // первый катет
+    double b; // второй катет
+
+public:
+    // Конструктор
+    Triangle(double a, double b);
+
+    // Формирование строки с информацией
+    QString getInfo() const;
+
+    // Вычисление гипотенузы
+    double calculateHypotenuse() const;
+};
+
+#endif // TRIANGLE_H
+
+=== ФАЙЛ: mainwindow.ui ===
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>598</width>
+    <height>309</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>MainWindow</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <widget class="QWidget" name="gridLayoutWidget">
+    <property name="geometry">
+     <rect>
+      <x>30</x>
+      <y>20</y>
+      <width>531</width>
+      <height>211</height>
+     </rect>
+    </property>
+    <layout class="QGridLayout" name="gridLayout">
+     <item row="6" column="1" colspan="2">
+      <widget class="QLabel" name="labelEdgesSum">
+       <property name="text">
+        <string/>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1" colspan="2">
+      <widget class="QDoubleSpinBox" name="doubleSpinBoxA">
+       <property name="maximum">
+        <double>999.990000000000009</double>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0">
+      <widget class="QLabel" name="label_3">
+       <property name="text">
+        <string>Высота призмы:</string>
+       </property>
+      </widget>
+     </item>
+     <item row="4" column="2">
+      <widget class="QPushButton" name="pushButtonClear">
+       <property name="styleSheet">
+        <string notr="true">background-color: rgb(223, 92, 77);
+border-radius: 4px;
+</string>
+       </property>
+       <property name="text">
+        <string>Очистить</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QLabel" name="label_2">
+       <property name="text">
+        <string>Второй катет:</string>
+       </property>
+      </widget>
+     </item>
+     <item row="5" column="1" colspan="2">
+      <widget class="QLabel" name="labelHypotenuse">
+       <property name="text">
+        <string/>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="1" colspan="2">
+      <widget class="QDoubleSpinBox" name="doubleSpinBoxH">
+       <property name="maximum">
+        <double>999.990000000000009</double>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1" colspan="2">
+      <widget class="QDoubleSpinBox" name="doubleSpinBoxB">
+       <property name="maximum">
+        <double>999.990000000000009</double>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="0">
+      <widget class="QLabel" name="label">
+       <property name="text">
+        <string>Первый катет: </string>
+       </property>
+      </widget>
+     </item>
+     <item row="4" column="0">
+      <widget class="QPushButton" name="pushButtonCalculate">
+       <property name="styleSheet">
+        <string notr="true">background-color: rgb(88, 188, 1);
+border-radius: 4px;
+
+
+</string>
+       </property>
+       <property name="text">
+        <string>Расчитать все</string>
+       </property>
+      </widget>
+     </item>
+     <item row="4" column="1">
+      <widget class="QPushButton" name="pushButtonHypo">
+       <property name="styleSheet">
+        <string notr="true">background-color: rgb(245, 203, 73);
+border-radius: 4px;
+</string>
+       </property>
+       <property name="text">
+        <string>Расчитать гипотенузу</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </widget>
+  </widget>
+  <widget class="QMenuBar" name="menubar">
+   <property name="geometry">
+    <rect>
+     <x>0</x>
+     <y>0</y>
+     <width>598</width>
+     <height>33</height>
+    </rect>
+   </property>
+   <widget class="QMenu" name="menu">
+    <property name="title">
+     <string>Треугольная призма</string>
+    </property>
+   </widget>
+   <addaction name="menu"/>
+  </widget>
+  <widget class="QStatusBar" name="statusbar"/>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

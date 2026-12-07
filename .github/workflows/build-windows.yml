@@ -1,0 +1,204 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-static-exe:
+    name: Build Standalone Single-File EXE (Static Qt6)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64 with static Qt6
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-qt6-static
+            mingw-w64-ucrt-x86_64-freetype
+            mingw-w64-ucrt-x86_64-harfbuzz
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-libtiff
+            mingw-w64-ucrt-x86_64-libwebp
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-brotli
+            mingw-w64-ucrt-x86_64-bzip2
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-graphite2
+            mingw-w64-ucrt-x86_64-gettext
+            mingw-w64-ucrt-x86_64-libiconv
+            mingw-w64-ucrt-x86_64-libffi
+            mingw-w64-ucrt-x86_64-zstd
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-vulkan-headers
+            mingw-w64-ucrt-x86_64-vulkan-loader
+            mingw-w64-ucrt-x86_64-dbus
+
+      - name: Configure and Build Static EXE
+        run: |
+          export PATH="/ucrt64/qt6-static/bin:$PATH"
+          MSYS2_ARG_CONV_EXCL="-DCMAKE_PREFIX_PATH=;-DCMAKE_FIND_LIBRARY_SUFFIXES=" \
+          cmake -S . -B build-static -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="/ucrt64/qt6-static" \
+            -DCMAKE_FIND_LIBRARY_SUFFIXES=".a;.dll.a" \
+            -DCMAKE_EXE_LINKER_FLAGS="-static -static-libgcc -static-libstdc++"
+          cmake --build build-static --parallel
+          strip build-static/task.exe
+          ls -lh build-static/task.exe
+          echo "=== DLL Dependencies ==="
+          objdump -p build-static/task.exe | grep "DLL Name"
+
+      - name: Smoke Test Standalone EXE in Isolated Environment
+        shell: pwsh
+        run: |
+          $testDir = "C:\smoke-test-static"
+          New-Item -ItemType Directory -Force -Path $testDir | Out-Null
+          Copy-Item "build-static\task.exe" "$testDir\task.exe"
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = "$testDir\task.exe"
+          $psi.WorkingDirectory = $testDir
+          $psi.UseShellExecute = $false
+          $psi.Environment["PATH"] = "C:\Windows\System32;C:\Windows"
+          $proc = [System.Diagnostics.Process]::Start($psi)
+          Start-Sleep -Seconds 3
+          if ($proc.HasExited) {
+            Write-Error "task.exe exited unexpectedly with code: $($proc.ExitCode)"
+            exit 1
+          }
+          Write-Host "Smoke test PASSED: task.exe is running (PID=$($proc.Id)) with clean system PATH"
+          $proc.Kill()
+          $proc.WaitForExit()
+
+      - name: Upload Standalone EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-standalone-exe
+          path: build-static/task.exe
+          if-no-files-found: error
+
+  build-portable-zip:
+    name: Build Portable Windows Archive (MSVC + windeployqt)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Qt 6.8.3
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: 'win64_msvc2022_64'
+          archives: 'qtbase'
+
+      - name: Configure and Build
+        shell: pwsh
+        run: |
+          cmake -S . -B build-portable -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
+          cmake --build build-portable --parallel
+
+      - name: Deploy Qt and MSVC Runtime DLLs
+        shell: pwsh
+        run: |
+          $outDir = "portable\task"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          Copy-Item "build-portable\task.exe" "$outDir\task.exe"
+          $windeployqt = (Get-Command windeployqt.exe -ErrorAction SilentlyContinue).Source
+          if (-not $windeployqt) { $windeployqt = Join-Path $env:Qt6_DIR "bin\windeployqt.exe" }
+          & $windeployqt --release --no-translations --no-opengl-sw --no-system-d3d-compiler "$outDir\task.exe"
+          if ($env:VCToolsRedistDir) {
+            $crtDir = Get-ChildItem -Path "$env:VCToolsRedistDir\x64" -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
+            if ($crtDir) {
+              Copy-Item "$($crtDir.FullName)\*.dll" "$outDir\" -Force
+              Write-Host "Copied MSVC CRT DLLs from $($crtDir.FullName)"
+            }
+          }
+          Get-ChildItem -Recurse $outDir
+
+      - name: Smoke Test Portable EXE in Isolated Environment
+        shell: pwsh
+        run: |
+          $testDir = "C:\smoke-test-portable"
+          Copy-Item -Recurse -Force "portable\task" $testDir
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = "$testDir\task.exe"
+          $psi.WorkingDirectory = $testDir
+          $psi.UseShellExecute = $false
+          $psi.Environment["PATH"] = "C:\Windows\System32;C:\Windows"
+          $proc = [System.Diagnostics.Process]::Start($psi)
+          Start-Sleep -Seconds 3
+          if ($proc.HasExited) {
+            Write-Error "Portable task.exe exited unexpectedly with code: $($proc.ExitCode)"
+            exit 1
+          }
+          Write-Host "Smoke test PASSED: portable task.exe is running (PID=$($proc.Id)) with clean system PATH"
+          $proc.Kill()
+          $proc.WaitForExit()
+
+      - name: Create Portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "portable\task\*" -DestinationPath "task-windows-portable.zip" -Force
+          Get-Item "task-windows-portable.zip" | Select-Object Name, Length
+
+      - name: Upload Portable ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-zip
+          path: task-windows-portable.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish Windows Release
+    needs: [build-static-exe, build-portable-zip]
+    if: always() && (needs.build-static-exe.result == 'success' || needs.build-portable-zip.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Standalone EXE
+        if: needs.build-static-exe.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-standalone-exe
+          path: release-assets
+
+      - name: Download Portable ZIP
+        if: needs.build-portable-zip.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-portable-zip
+          path: release-assets
+
+      - name: List Release Assets
+        run: ls -lh release-assets
+
+      - name: Create/Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "Windows Build (v1.0.0)"
+          body: |
+            Автоматическая сборка приложения **Треугольная призма** (`task.exe`) под Windows (x64):
+            - `task.exe` — единый автономный `.exe` файл (статическая сборка Qt6, не требует DLL и установки).
+            - `task-windows-portable.zip` — портативный архив с `task.exe` и библиотеками Qt6/MSVC (альтернативный вариант).
+          files: release-assets/*
+          make_latest: true
